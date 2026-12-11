@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>تأكيد — لوحة الطلبيات</title>
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#0f766e">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="تأكيد">
 <style>
   :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2230; --mute:#6b7280; --line:#e5e7eb; --brand:#0f766e; }
   * { box-sizing: border-box; }
@@ -17,6 +23,22 @@
   .stat b { display:block; font-size:24px; } .stat span { color:var(--mute); font-size:13px; }
   .row { display:grid; grid-template-columns: 1fr 1fr; gap:16px; }
   @media (max-width:800px){ .row { grid-template-columns:1fr; } }
+  .tbl { overflow-x:auto; -webkit-overflow-scrolling:touch; }
+  main > *, .row > * { min-width:0; }
+  input, textarea, select { max-width:100%; }
+  #install { display:none; background:#fff; color:var(--brand); padding:6px 12px; border-radius:99px; font-size:13px; }
+  @media (max-width:600px){
+    main { padding:10px; gap:10px; }
+    header { padding:12px; } header h1 { font-size:17px; }
+    form, #addProduct { grid-template-columns:1fr !important; }
+    #addProduct > * { grid-column:auto !important; }
+    .stats { grid-template-columns:repeat(3,1fr); }
+    .stat b { font-size:20px; }
+    th, td { padding:6px; font-size:13px; }
+    .msg { max-width:95%; }
+    /* في التيليفون: الطلبيات أولاً */
+    #qrCard { order:-3; } #stats { order:-2; } #ordersCard { order:-1; }
+  }
   form { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
   input, textarea, select, button { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:8px; }
   textarea { width:100%; min-height:90px; direction:ltr; }
@@ -40,7 +62,7 @@
 <body>
 <header>
   <h1>✅ تأكيد — <span id="store"></span></h1>
-  <span class="wa" id="wa">...</span>
+  <span style="display:flex;gap:8px;align-items:center"><button id="install">📲 نزّل التطبيق</button><span class="wa" id="wa">...</span></span>
 </header>
 <main>
   <div class="card" id="qrCard" hidden>
@@ -78,7 +100,7 @@
     </div>
   </div>
 
-  <div class="card">
+  <div class="card" id="productsCard">
     <h2>🛍️ المنتجات وصفحات الطلب</h2>
     <p class="mute">كل منتج تزيدو يولّيلو رابط. حطو في الإشهار تاعك (فيسبوك، إنستغرام، تيك توك)، والطلبيات تدخل والتأكيد يتبعث وحدو.</p>
     <form id="addProduct" style="grid-template-columns:repeat(4,1fr)">
@@ -91,13 +113,13 @@
       <input name="description" placeholder="وصف قصير" style="grid-column:span 3">
       <button>زيد المنتج</button>
     </form>
-    <table style="margin-top:12px"><tbody id="products"></tbody></table>
+    <div class="tbl"><table style="margin-top:12px"><tbody id="products"></tbody></table></div>
   </div>
 
-  <div class="card">
+  <div class="card" id="ordersCard">
     <h2>الطلبيات</h2>
-    <table><thead><tr><th>الزبون</th><th>الهاتف</th><th>المنتج</th><th>المجموع</th><th>الولاية</th><th>الحالة</th><th>محاولات</th><th></th></tr></thead>
-    <tbody id="orders"></tbody></table>
+    <div class="tbl"><table><thead><tr><th>الزبون</th><th>الهاتف</th><th>المنتج</th><th>المجموع</th><th>الولاية</th><th>الحالة</th><th>محاولات</th><th></th></tr></thead>
+    <tbody id="orders"></tbody></table></div>
   </div>
 </main>
 <script>
@@ -199,6 +221,19 @@ document.getElementById('mock').addEventListener('submit', async (e) => {
   e.preventDefault(); await post('/api/mock/incoming', Object.fromEntries(new FormData(e.target))); e.target.text.value = ''; refresh();
 });
 refresh(); setInterval(refresh, 5000);
+
+// التثبيت كتطبيق
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault(); installEvt = e;
+  document.getElementById('install').style.display = 'inline-block';
+});
+document.getElementById('install').addEventListener('click', async () => {
+  if (!installEvt) return;
+  installEvt.prompt(); await installEvt.userChoice; installEvt = null;
+  document.getElementById('install').style.display = 'none';
+});
 </script>
 </body>
 </html>
