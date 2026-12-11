@@ -85,3 +85,17 @@ test('رقم غالط ما يتبعثلوش', async () => {
   assert.equal(o.status, 'invalid_phone');
   assert.equal(transport.sent.length, 0);
 });
+
+import { ProductStore, priceOrder } from '../src/products.js';
+import { WILAYAS } from '../src/wilayas.js';
+
+test('المنتجات وحساب الثمن', () => {
+  const ps = new ProductStore(null);
+  const p = ps.add({ name: 'Sac à main', price: 3500, deliveryHome: 600, deliveryDesk: 400 });
+  assert.match(p.slug, /^sac-a-main-[0-9a-f]{4}$/);
+  assert.deepEqual(priceOrder(p, { qty: 2, delivery: 'home' }), { qty: 2, fee: 600, total: 7600 });
+  assert.equal(priceOrder(p, { qty: 99, delivery: 'desk' }).total, 35400); // الكمية محدودة بـ 10
+  assert.equal(priceOrder(p, { qty: -3, delivery: 'x' }).total, 4100);
+  assert.throws(() => ps.add({ name: '', price: 0 }));
+  assert.equal(WILAYAS.length, 69);
+});
