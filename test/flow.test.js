@@ -99,3 +99,50 @@ test('المنتجات وحساب الثمن', () => {
   assert.throws(() => ps.add({ name: '', price: 0 }));
   assert.equal(WILAYAS.length, 69);
 });
+
+test('فشل الإرسال يبان في اللوحة', async () => {
+  const store = new Store(null);
+  const transport = { send: async () => { throw new Error('WhatsApp ماشي مربوط'); } };
+  const engine = new Engine({ store, transport, config: { storeName: 'x', autoSend: true, reminderHours: 6, maxReminders: 2 } });
+  const o = await engine.addOrder({ name: 'a', phone: '0555123456', product: 'p', total: 1 });
+  assert.equal(o.status, 'send_failed');
+  assert.match(o.log[0].text, /ماشي مربوط/);
+});
+
+import { MemoryKV, FileKV } from '../src/kv.js';
+import { useKVAuthState } from '../src/authState.js';
+import os from 'node:os';
+import fsp from 'node:fs/promises';
+import pathm from 'node:path';
+
+test('الطلبيات ما تروحش كي يعاود يشعل (KV)', async () => {
+  for (const kv of [new MemoryKV(), new FileKV(await fsp.mkdtemp(pathm.join(os.tmpdir(), 'takid-')))]) {
+    await kv.init();
+    const s1 = await new Store(kv).load();
+    s1.add({ name: 'أ', phone: '213555123456' });
+    s1.add({ name: 'ب', phone: '213555000000' });
+    await s1.flush();
+    const s2 = await new Store(kv).load(); // "إعادة تشغيل"
+    assert.equal(s2.orders.length, 2, kv.kind);
+    const p1 = await new ProductStore(kv).load();
+    p1.add({ name: 'x', price: 10 }); await p1.flush();
+    assert.equal((await new ProductStore(kv).load()).items.length, 1, kv.kind);
+  }
+});
+
+test('جلسة WhatsApp تتحفظ وترجع كيما هي', async () => {
+  const kv = new MemoryKV();
+  const a = await useKVAuthState(kv);
+  await a.saveCreds();
+  await a.state.keys.set({ 'pre-key': { 1: { public: Buffer.from([1, 2, 3]), private: Buffer.from([4]) } } });
+  const b = await useKVAuthState(kv); // "إعادة تشغيل"
+  assert.deepEqual(b.state.creds.noiseKey.public, a.state.creds.noiseKey.public);
+  assert.ok(Buffer.isBuffer(b.state.creds.noiseKey.public));
+  const k = await b.state.keys.get('pre-key', ['1', '2']);
+  assert.deepEqual([...k['1'].public], [1, 2, 3]);
+  assert.equal(k['2'], undefined);
+  await b.state.keys.set({ 'pre-key': { 1: null } });
+  assert.deepEqual(await b.state.keys.get('pre-key', ['1']), {});
+  await b.logout();
+  assert.equal(kv.m.size, 0);
+});
