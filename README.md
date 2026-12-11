@@ -37,8 +37,18 @@ curl -X POST http://SERVER:3000/api/orders -H "x-api-key: KEY" -H "content-type:
 - `src/products.js` المنتجات وحساب الثمن
 - `public/index.html` لوحة التحكم
 
+## 🗄️ الحفظ: Render المجاني + MongoDB Atlas
+Render المجاني يمسح الملفات كي يعاود يشعل. باش الجلسة والطلبيات ما يروحوش:
+1. سجّل في mongodb.com/atlas ← أنشئ Cluster **Free (M0)**.
+2. **Database Access**: زيد مستخدم وكلمة سر.
+3. **Network Access**: زيد `0.0.0.0/0` (باش Render يقدر يتصل).
+4. **Connect ← Drivers**: انسخ الرابط `mongodb+srv://...` وبدّل `<password>`.
+5. في Render ← Environment: زيد `MONGODB_URI` = الرابط. ومن بعد Manual Deploy.
+
+في اللوغ لازم يبان: `🗄️ البيانات في MongoDB Atlas`.
+
 ## ⚠️ مهم قبل ما تبيعو
 - **Baileys ماشي API رسمي** من WhatsApp: ممكن الرقم يتبلوكا إذا بعث بزاف. للتجربة استعمل رقم ثاني ماشي الرقم الرئيسي تاع المتجر، وخلي التأخير بين الرسائل.
 - للإنتاج على نطاق واسع: انتقل لـ **WhatsApp Cloud API** الرسمي (يحتاج حساب Meta Business وقوالب رسائل مقبولة، ويتخلص على كل محادثة).
 - كل رسالة فيها "(رسالة آلية من المتجر)" — خليها، باش الزبون يعرف بلي يهدر مع بوت.
-- البيانات محفوظة في `data/orders.json` — خدّم السيرفر على VPS ولا Railway/Render باش يبقى شغال 24/24.
+- بلا `MONGODB_URI` البيانات تتحفظ في مجلد `data/` (مليح للـ PC ولا VPS).

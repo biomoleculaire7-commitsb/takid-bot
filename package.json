@@ -9,10 +9,13 @@
     "mock": "WA_MODE=mock node --env-file-if-exists=.env src/server.js",
     "test": "node --test test/*.test.js"
   },
-  "engines": { "node": ">=20.12" },
+  "engines": {
+    "node": ">=20.12"
+  },
   "dependencies": {
     "@whiskeysockets/baileys": "^7.2.0",
     "express": "^4.21.2",
+    "mongodb": "^7.10.0",
     "pino": "^9.6.0",
     "qrcode": "^1.5.4"
   }
