@@ -1,24 +1,24 @@
-// تخزين بسيط في ملف JSON — كافي للنسخة التجريبية (بضع آلاف طلبية)
-import fs from 'node:fs';
-import path from 'node:path';
+// الطلبيات: في الذاكرة، وتتحفظ في KV (ملف ولا MongoDB)
 import crypto from 'node:crypto';
+import { Persister } from './kv.js';
 
 export class Store {
-  constructor(file) {
-    this.file = file;
+  // kv = null في الاختبارات (ذاكرة برك)
+  constructor(kv = null, key = 'orders') {
+    this.kv = kv; this.key = key;
     this.orders = [];
-    if (file && fs.existsSync(file)) {
-      this.orders = JSON.parse(fs.readFileSync(file, 'utf8'));
-    }
+    this.persister = new Persister(kv, key, () => this.orders);
   }
 
-  save() {
-    if (!this.file) return; // في الاختبارات
-    fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    const tmp = this.file + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(this.orders, null, 2));
-    fs.renameSync(tmp, this.file);
+  async load() {
+    if (!this.kv) return this;
+    const raw = await this.kv.get(this.key);
+    if (raw) this.orders = JSON.parse(raw);
+    return this;
   }
+
+  save() { this.persister.schedule(); }
+  flush() { return this.persister.flush(); }
 
   add(data) {
     const order = {

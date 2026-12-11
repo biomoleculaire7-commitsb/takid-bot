@@ -1,7 +1,6 @@
 // منتجات البائع — كل منتج عندو صفحة طلب: /p/<slug>
-import fs from 'node:fs';
-import path from 'node:path';
 import crypto from 'node:crypto';
+import { Persister } from './kv.js';
 
 export function slugify(s) {
   const base = String(s || '')
@@ -11,16 +10,19 @@ export function slugify(s) {
 }
 
 export class ProductStore {
-  constructor(file) {
-    this.file = file;
-    this.items = file && fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : [];
+  constructor(kv = null, key = 'products') {
+    this.kv = kv; this.key = key;
+    this.items = [];
+    this.persister = new Persister(kv, key, () => this.items);
   }
-  save() {
-    if (!this.file) return;
-    fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    fs.writeFileSync(this.file + '.tmp', JSON.stringify(this.items, null, 2));
-    fs.renameSync(this.file + '.tmp', this.file);
+  async load() {
+    if (!this.kv) return this;
+    const raw = await this.kv.get(this.key);
+    if (raw) this.items = JSON.parse(raw);
+    return this;
   }
+  save() { this.persister.schedule(); }
+  flush() { return this.persister.flush(); }
   add(d) {
     const p = {
       id: crypto.randomBytes(4).toString('hex'),

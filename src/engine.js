@@ -12,6 +12,7 @@ export const STATUSES = {
   needs_human: 'تحتاج تدخل',
   no_answer: 'ما جاوبش',
   invalid_phone: 'رقم غالط',
+  send_failed: 'ما تبعثتش ⚠️',
 };
 
 export class Engine {
@@ -48,7 +49,13 @@ export class Engine {
   async sendConfirmation(order) {
     if (!order.phone) return order;
     const text = confirmationMessage(order, this.config.storeName);
-    await this.transport.send(order.phone, text);
+    try {
+      await this.transport.send(order.phone, text);
+    } catch (e) {
+      // نسجلو السبب باش البائع يشوفو في اللوحة ويعاود يبعث
+      this.store.addLog(order, 'seller', `⚠️ الرسالة ما تبعثتش: ${e.message}`);
+      return this.store.update(order, { status: 'send_failed', lastError: e.message });
+    }
     this.store.addLog(order, 'bot', text);
     return this.store.update(order, {
       status: 'awaiting',

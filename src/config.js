@@ -6,9 +6,10 @@ export const config = {
   storeName: process.env.STORE_NAME || 'متجرنا',
   // mock = بلا WhatsApp (للتجربة)، whatsapp = ربط حقيقي
   waMode: process.env.WA_MODE || 'whatsapp',
-  authDir: process.env.WA_AUTH_DIR || './data/wa-auth',
-  dataFile: process.env.DATA_FILE || './data/orders.json',
-  productsFile: process.env.PRODUCTS_FILE || '',
+  // وين نحفظو البيانات: إذا MONGODB_URI معمر ← MongoDB Atlas، وإلا ← ملفات في DATA_DIR
+  mongoUri: process.env.MONGODB_URI || '',
+  mongoDb: process.env.MONGODB_DB || 'takid',
+  dataDir: process.env.DATA_DIR || './data',
   // مفتاح يحمي الـ API (للربط مع Google Forms / الموقع). فارغ = بلا حماية
   apiKey: process.env.API_KEY || '',
   // بعثة الرسالة أوتوماتيكياً كي تدخل الطلبية

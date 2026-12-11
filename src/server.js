@@ -8,12 +8,17 @@ import { WhatsAppTransport, MockTransport } from './whatsapp.js';
 import { ProductStore, priceOrder } from './products.js';
 import { orderPage, notFoundPage } from './orderPage.js';
 import { normalizePhone } from './phone.js';
+import { FileKV, MongoKV } from './kv.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-const store = new Store(config.dataFile);
-const products = new ProductStore(config.productsFile || path.join(path.dirname(config.dataFile), 'products.json'));
-const transport = config.waMode === 'mock' ? new MockTransport() : new WhatsAppTransport(config);
+const kv = config.mongoUri ? new MongoKV(config.mongoUri, config.mongoDb) : new FileKV(config.dataDir);
+await kv.init();
+console.log(kv.kind === 'mongo' ? '🗄️ البيانات في MongoDB Atlas' : `🗄️ البيانات في المجلد ${config.dataDir}`);
+
+const store = await new Store(kv).load();
+const products = await new ProductStore(kv).load();
+const transport = config.waMode === 'mock' ? new MockTransport() : new WhatsAppTransport(config, kv);
 const engine = new Engine({ store, transport, config });
 transport.onMessage = (phone, text) => engine.onIncoming(phone, text);
 
@@ -134,3 +139,11 @@ app.post('/api/mock/incoming', safe(async (req, res) => {
 await transport.start();
 setInterval(() => engine.tick().catch((e) => console.error('[tick]', e.message)), 60_000);
 app.listen(config.port, () => console.log(`🚀 لوحة التحكم: http://localhost:${config.port}`));
+
+// كي Render يحبّس السيرفر: نكملو الحفظ قبل ما نخرجو
+for (const sig of ['SIGTERM', 'SIGINT']) {
+  process.on(sig, async () => {
+    await Promise.allSettled([store.flush(), products.flush()]);
+    process.exit(0);
+  });
+}

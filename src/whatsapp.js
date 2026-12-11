@@ -1,5 +1,6 @@
 // الربط مع WhatsApp عبر Baileys (يربط رقم البائع بمسح QR كيما WhatsApp Web)
-import makeWASocket, { DisconnectReason, useMultiFileAuthState, fetchLatestBaileysVersion, Browsers } from '@whiskeysockets/baileys';
+import makeWASocket, { DisconnectReason, fetchLatestBaileysVersion, Browsers } from '@whiskeysockets/baileys';
+import { useKVAuthState } from './authState.js';
 import pino from 'pino';
 import QRCode from 'qrcode';
 import { toJid, phoneFromJid } from './phone.js';
@@ -21,15 +22,17 @@ class SendQueue {
 }
 
 export class WhatsAppTransport {
-  constructor(config) {
+  constructor(config, kv) {
     this.config = config;
+    this.kv = kv;
     this.queue = new SendQueue(config.sendDelayMin, config.sendDelayMax);
     this.state = { connected: false, qr: null, me: null };
     this.onMessage = async () => {};
   }
 
   async start() {
-    const { state, saveCreds } = await useMultiFileAuthState(this.config.authDir);
+    const { state, saveCreds, logout } = await useKVAuthState(this.kv);
+    this.logout = logout;
     const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
     const sock = makeWASocket({
       version,
@@ -54,7 +57,9 @@ export class WhatsAppTransport {
         this.state.connected = false;
         const code = u.lastDisconnect?.error?.output?.statusCode;
         if (code === DisconnectReason.loggedOut) {
-          console.log('⚠️ خرجت من WhatsApp. احذف مجلد', this.config.authDir, 'وعاود شغّل باش تمسح QR جديد.');
+          console.log('⚠️ الرقم خرج من WhatsApp — نمسحو الجلسة ونعطيو QR جديد...');
+          await this.logout().catch(() => {});
+          setTimeout(() => this.start(), 2000);
         } else {
           console.log('🔄 الاتصال انقطع، نعاود...', code);
           setTimeout(() => this.start(), 3000);
@@ -94,8 +99,13 @@ export class WhatsAppTransport {
 
   send(phone, text) {
     return this.queue.push(async () => {
-      if (!this.state.connected) throw new Error('WhatsApp ماشي مربوط');
-      await this.sock.sendMessage(toJid(phone), { text });
+      if (!this.state.connected) throw new Error('WhatsApp ماشي مربوط — امسح الـ QR');
+      const [r] = (await this.sock.onWhatsApp(toJid(phone)).catch(() => null)) || [];
+      if (r && !r.exists) throw new Error('هذا الرقم ما عندوش WhatsApp');
+      const me = (this.sock.user?.id || '').split(':')[0].split('@')[0];
+      if (me === phone) throw new Error('هذا هو الرقم المربوط نفسو — جرّب برقم آخر');
+      await this.sock.sendMessage(r?.jid || toJid(phone), { text });
+      console.log('📤 تبعثت لـ', phone);
     });
   }
 }
