@@ -79,6 +79,22 @@
   </div>
 
   <div class="card">
+    <h2>🛍️ المنتجات وصفحات الطلب</h2>
+    <p class="mute">كل منتج تزيدو يولّيلو رابط. حطو في الإشهار تاعك (فيسبوك، إنستغرام، تيك توك)، والطلبيات تدخل والتأكيد يتبعث وحدو.</p>
+    <form id="addProduct" style="grid-template-columns:repeat(4,1fr)">
+      <input name="name" placeholder="اسم المنتج" required style="grid-column:span 2">
+      <input name="price" type="number" placeholder="السعر (دج)" required>
+      <input name="oldPrice" type="number" placeholder="السعر القديم (اختياري)">
+      <input name="deliveryHome" type="number" placeholder="توصيل للدار" value="600">
+      <input name="deliveryDesk" type="number" placeholder="توصيل للمكتب" value="400">
+      <input name="image" placeholder="رابط الصورة (https://...)" style="grid-column:span 2" dir="ltr">
+      <input name="description" placeholder="وصف قصير" style="grid-column:span 3">
+      <button>زيد المنتج</button>
+    </form>
+    <table style="margin-top:12px"><tbody id="products"></tbody></table>
+  </div>
+
+  <div class="card">
     <h2>الطلبيات</h2>
     <table><thead><tr><th>الزبون</th><th>الهاتف</th><th>المنتج</th><th>المجموع</th><th>الولاية</th><th>الحالة</th><th>محاولات</th><th></th></tr></thead>
     <tbody id="orders"></tbody></table>
@@ -120,7 +136,7 @@ async function refresh() {
   const orders = await api('/api/orders');
   document.getElementById('orders').innerHTML = orders.map((o) => `
     <tr class="o" data-id="${o.id}">
-      <td>${esc(o.name)}</td><td dir="ltr">${esc(o.rawPhone)}</td><td>${esc(o.product)}${o.qty > 1 ? ' ×' + o.qty : ''}</td>
+      <td>${o.source === 'page' ? '📄 ' : ''}${esc(o.name)}</td><td dir="ltr">${esc(o.rawPhone)}</td><td>${esc(o.product)}${o.qty > 1 ? ' ×' + o.qty : ''}</td>
       <td>${Number(o.total).toLocaleString('fr')} دج</td><td>${esc(o.wilaya)}</td>
       <td><span class="badge s-${o.status}">${STATUSES[o.status] || o.status}</span></td><td>${o.attempts}</td>
       <td><select data-id="${o.id}" class="setStatus" onclick="event.stopPropagation()"><option value="">بدّل…</option>
@@ -131,6 +147,29 @@ async function refresh() {
       <button class="ghost" onclick="resend('${o.id}')">عاود ابعث التأكيد</button></td></tr>` : ''}
   `).join('');
 }
+
+async function refreshProducts() {
+  const list = await api('/api/products');
+  document.getElementById('products').innerHTML = list.map((p) => {
+    const url = location.origin + '/p/' + p.slug;
+    return `<tr><td style="width:60px">${p.image ? `<img src="${esc(p.image)}" style="width:50px;height:50px;object-fit:cover;border-radius:8px">` : '🛍️'}</td>
+      <td><b>${esc(p.name)}</b><br><span class="mute">${Number(p.price).toLocaleString('fr')} دج</span></td>
+      <td dir="ltr" style="font-size:13px"><a href="${url}" target="_blank">${url}</a></td>
+      <td style="white-space:nowrap"><button class="ghost" onclick="copyLink('${url}')">📋 انسخ</button>
+        <button class="ghost" onclick="toggleP('${p.id}', ${!p.active})">${p.active ? '⏸️ وقّف' : '▶️ شغّل'}</button>
+        <button class="ghost" onclick="delP('${p.id}')">🗑️</button></td></tr>`;
+  }).join('') || '<tr><td class="mute">ما زال ما زدت حتى منتج</td></tr>';
+}
+window.copyLink = async (u) => { try { await navigator.clipboard.writeText(u); alert('تنسخ الرابط ✅'); } catch (e) { prompt('انسخ الرابط:', u); } };
+window.toggleP = async (id, active) => { await post('/api/products/' + id, { active }); refreshProducts(); };
+window.delP = async (id) => { if (!confirm('تحذف المنتج؟')) return; await api('/api/products/' + id, { method: 'DELETE' }); refreshProducts(); };
+document.getElementById('addProduct').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const r = await post('/api/products', Object.fromEntries(new FormData(e.target)));
+  if (r.error) return alert(r.error);
+  e.target.reset(); refreshProducts();
+});
+refreshProducts();
 
 document.getElementById('orders').addEventListener('click', (e) => {
   const tr = e.target.closest('tr.o'); if (!tr) return;
