@@ -5,10 +5,14 @@ import { config } from './config.js';
 import { Store } from './store.js';
 import { Engine, STATUSES } from './engine.js';
 import { WhatsAppTransport, MockTransport } from './whatsapp.js';
+import { ProductStore, priceOrder } from './products.js';
+import { orderPage, notFoundPage } from './orderPage.js';
+import { normalizePhone } from './phone.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const store = new Store(config.dataFile);
+const products = new ProductStore(config.productsFile || path.join(path.dirname(config.dataFile), 'products.json'));
 const transport = config.waMode === 'mock' ? new MockTransport() : new WhatsAppTransport(config);
 const engine = new Engine({ store, transport, config });
 transport.onMessage = (phone, text) => engine.onIncoming(phone, text);
@@ -16,6 +20,7 @@ transport.onMessage = (phone, text) => engine.onIncoming(phone, text);
 const app = express();
 app.use(express.json({ limit: '1mb' }));
 app.use(express.text({ type: 'text/*', limit: '2mb' }));
+app.set('trust proxy', 1); // Render / Railway يمرو عبر proxy
 app.use(express.static(path.join(__dirname, '..', 'public')));
 
 // حماية بسيطة: إذا API_KEY معمر، لازم يكون في الهيدر x-api-key ولا ?key=
@@ -67,11 +72,62 @@ app.post('/api/orders/:id/status', guard, safe(async (req, res) => {
   res.json(store.update(o, { status: req.body.status }));
 }));
 
+// ===== المنتجات (للبائع) =====
+app.get('/api/products', guard, (req, res) => res.json(products.list()));
+app.post('/api/products', guard, safe(async (req, res) => res.json(products.add(req.body))));
+app.post('/api/products/:id', guard, safe(async (req, res) => {
+  const p = products.get(req.params.id);
+  if (!p) return res.status(404).json({ error: 'ما كاينش' });
+  const allowed = ['name', 'price', 'oldPrice', 'description', 'image', 'deliveryHome', 'deliveryDesk', 'active'];
+  const patch = Object.fromEntries(Object.entries(req.body).filter(([k]) => allowed.includes(k)));
+  for (const k of ['price', 'oldPrice', 'deliveryHome', 'deliveryDesk']) if (k in patch) patch[k] = Number(patch[k]) || 0;
+  res.json(products.update(p, patch));
+}));
+app.delete('/api/products/:id', guard, (req, res) => { products.remove(req.params.id); res.json({ ok: true }); });
+
+// ===== صفحة الطلب العمومية =====
+app.get('/p/:slug', (req, res) => {
+  const p = products.bySlug(req.params.slug);
+  if (!p || !p.active) return res.status(404).send(notFoundPage());
+  res.send(orderPage(p, config.storeName));
+});
+
+// حماية بسيطة من السبام: 5 طلبيات كل 10 دقائق لكل IP
+const hits = new Map();
+function rateLimited(ip) {
+  const now = Date.now(), win = 10 * 60_000;
+  const list = (hits.get(ip) || []).filter((t) => now - t < win);
+  list.push(now); hits.set(ip, list);
+  return list.length > 5;
+}
+
+app.post('/api/public/order/:slug', safe(async (req, res) => {
+  const p = products.bySlug(req.params.slug);
+  if (!p || !p.active) return res.status(404).json({ error: 'المنتج ما بقاش متوفر' });
+  const b = req.body || {};
+  if (b.website) return res.json({ ok: true }); // فخ للروبوتات
+  if (rateLimited(req.ip)) return res.status(429).json({ error: 'طلبيات بزاف، عاود من بعد شوية' });
+  const phone = normalizePhone(b.phone);
+  if (!phone) return res.status(400).json({ error: 'رقم الهاتف غالط' });
+  if (!b.name || !b.wilaya) return res.status(400).json({ error: 'عمّر الاسم والولاية' });
+  // نفس الزبون ونفس المنتج في آخر 10 دقائق = نفس الطلبية (ضغط مرتين)
+  const dup = store.orders.find((o) => o.phone === phone && o.productId === p.id && Date.now() - Date.parse(o.createdAt) < 600_000);
+  if (dup) return res.json({ ok: true });
+  const delivery = b.delivery === 'desk' ? 'desk' : 'home';
+  const { qty, total } = priceOrder(p, { qty: b.qty, delivery });
+  // ما نستناوش الإرسال (الطابور فيه تأخير) باش الزبون يشوف "شكراً" فوراً
+  engine.addOrder({
+    name: String(b.name).slice(0, 80), phone: b.phone, product: p.name, productId: p.id, qty, total,
+    wilaya: String(b.wilaya).slice(0, 40), commune: String(b.commune || '').slice(0, 60),
+    address: String(b.address || '').slice(0, 200), delivery, source: 'page',
+  }).catch((e) => console.error('[order page]', e.message));
+  res.json({ ok: true });
+}));
+
 // في وضع التجربة: نحاكيو رد زبون
 app.post('/api/mock/incoming', safe(async (req, res) => {
   if (config.waMode !== 'mock') return res.status(400).json({ error: 'غير في وضع mock' });
   const { phone, text } = req.body;
-  const { normalizePhone } = await import('./phone.js');
   res.json(await engine.onIncoming(normalizePhone(phone), text));
 }));
 

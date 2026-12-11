@@ -8,6 +8,7 @@ export const config = {
   waMode: process.env.WA_MODE || 'whatsapp',
   authDir: process.env.WA_AUTH_DIR || './data/wa-auth',
   dataFile: process.env.DATA_FILE || './data/orders.json',
+  productsFile: process.env.PRODUCTS_FILE || '',
   // مفتاح يحمي الـ API (للربط مع Google Forms / الموقع). فارغ = بلا حماية
   apiKey: process.env.API_KEY || '',
   // بعثة الرسالة أوتوماتيكياً كي تدخل الطلبية

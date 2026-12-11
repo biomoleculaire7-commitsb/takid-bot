@@ -33,6 +33,8 @@ export class Engine {
       wilaya: data.wilaya || '',
       commune: data.commune || '',
       address: data.address || '',
+      delivery: data.delivery || null, // home | desk
+      productId: data.productId || null,
       source: data.source || 'manual',
     });
     if (!phone) {
