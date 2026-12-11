@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>تأكيد — لوحة الطلبيات</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2230; --mute:#6b7280; --line:#e5e7eb; --brand:#0f766e; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: "Segoe UI", Tahoma, sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:var(--brand); color:#fff; padding:14px 20px; display:flex; justify-content:space-between; align-items:center; }
+  header h1 { margin:0; font-size:20px; }
+  .wa { font-size:13px; padding:4px 10px; border-radius:99px; background:rgba(255,255,255,.2); }
+  main { max-width:1200px; margin:auto; padding:16px; display:grid; gap:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; }
+  .stat b { display:block; font-size:24px; } .stat span { color:var(--mute); font-size:13px; }
+  .row { display:grid; grid-template-columns: 1fr 1fr; gap:16px; }
+  @media (max-width:800px){ .row { grid-template-columns:1fr; } }
+  form { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  input, textarea, select, button { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:8px; }
+  textarea { width:100%; min-height:90px; direction:ltr; }
+  button { background:var(--brand); color:#fff; border:none; cursor:pointer; }
+  button.ghost { background:#fff; color:var(--brand); border:1px solid var(--brand); }
+  h2 { margin:0 0 10px; font-size:16px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { padding:8px; border-bottom:1px solid var(--line); text-align:right; vertical-align:top; }
+  tr.o { cursor:pointer; } tr.o:hover { background:#f9fafb; }
+  .badge { padding:2px 8px; border-radius:99px; font-size:12px; white-space:nowrap; }
+  .s-confirmed{background:#dcfce7;color:#166534} .s-cancelled{background:#fee2e2;color:#991b1b}
+  .s-awaiting{background:#fef9c3;color:#854d0e} .s-needs_human,.s-change_requested{background:#ffedd5;color:#9a3412}
+  .s-no_answer,.s-invalid_phone{background:#e5e7eb;color:#374151} .s-new{background:#e0f2fe;color:#075985}
+  .log { background:#f9fafb; font-size:13px; white-space:pre-wrap; }
+  .msg { margin:4px 0; padding:6px 10px; border-radius:8px; max-width:80%; }
+  .msg.bot{background:#dcf8c6; margin-left:auto} .msg.customer{background:#fff;border:1px solid var(--line)} .msg.seller{background:#e0e7ff}
+  #qr img { width:240px; }
+  .mute { color:var(--mute); font-size:13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>✅ تأكيد — <span id="store"></span></h1>
+  <span class="wa" id="wa">...</span>
+</header>
+<main>
+  <div class="card" id="qrCard" hidden>
+    <h2>اربط WhatsApp</h2>
+    <p class="mute">في تيليفون المتجر: WhatsApp ← الأجهزة المرتبطة ← ربط جهاز، وامسح هذا الكود.</p>
+    <div id="qr"></div>
+  </div>
+
+  <div class="card stats" id="stats"></div>
+
+  <div class="row">
+    <div class="card">
+      <h2>طلبية جديدة</h2>
+      <form id="add">
+        <input name="name" placeholder="الاسم">
+        <input name="phone" placeholder="الهاتف 05xxxxxxxx" required>
+        <input name="product" placeholder="المنتج" required>
+        <input name="qty" type="number" value="1" min="1">
+        <input name="total" type="number" placeholder="المجموع (دج)" required>
+        <input name="wilaya" placeholder="الولاية">
+        <input name="commune" placeholder="البلدية">
+        <input name="address" placeholder="العنوان">
+        <button>زيد وابعث التأكيد</button>
+      </form>
+    </div>
+    <div class="card">
+      <h2>لصق طلبيات (CSV / Excel)</h2>
+      <p class="mute">كل سطر: الاسم, الهاتف, المنتج, الكمية, المجموع, الولاية, البلدية, العنوان</p>
+      <textarea id="csv" placeholder="Ahmed, 0555123456, Montre, 1, 3500, Oran, Bir El Djir, Cité 200"></textarea>
+      <button id="csvBtn">زيدهم كامل</button>
+      <div id="mockBox" hidden style="margin-top:14px">
+        <h2>🧪 حاكي رد زبون</h2>
+        <form id="mock"><input name="phone" placeholder="الهاتف"><input name="text" placeholder="الرد: واه، لا، نبدل العنوان..."><button>ابعث</button></form>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>الطلبيات</h2>
+    <table><thead><tr><th>الزبون</th><th>الهاتف</th><th>المنتج</th><th>المجموع</th><th>الولاية</th><th>الحالة</th><th>محاولات</th><th></th></tr></thead>
+    <tbody id="orders"></tbody></table>
+  </div>
+</main>
+<script>
+let KEY = ''; try { KEY = localStorage.getItem('takid_key') || ''; } catch (e) {}
+let STATUSES = {}, open = null;
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function api(url, opts = {}) {
+  opts.headers = { ...(opts.headers || {}), 'x-api-key': KEY };
+  const r = await fetch(url, opts);
+  if (r.status === 401) {
+    KEY = prompt('أدخل مفتاح API') || '';
+    try { localStorage.setItem('takid_key', KEY); } catch (e) {}
+    return api(url, opts);
+  }
+  return r.json();
+}
+const post = (url, body, type = 'application/json') =>
+  api(url, { method: 'POST', headers: { 'content-type': type }, body: type === 'application/json' ? JSON.stringify(body) : body });
+
+async function refresh() {
+  const info = await api('/api/info');
+  STATUSES = info.statuses;
+  document.getElementById('store').textContent = info.store;
+  document.getElementById('wa').textContent = info.mode === 'mock' ? '🧪 وضع التجربة' : (info.wa.connected ? '🟢 WhatsApp مربوط' : '🔴 ماشي مربوط');
+  document.getElementById('mockBox').hidden = info.mode !== 'mock';
+  const qrCard = document.getElementById('qrCard');
+  qrCard.hidden = !info.wa.qr;
+  if (info.wa.qr) document.getElementById('qr').innerHTML = `<img src="${info.wa.qr}" alt="QR">`;
+  const s = info.stats;
+  const rate = s.confirmRate == null ? '—' : Math.round(s.confirmRate * 100) + '%';
+  document.getElementById('stats').innerHTML = [
+    ['الكل', s.total], ['تستنى الرد', s.awaiting], ['مؤكدة', s.confirmed], ['ملغية', s.cancelled],
+    ['تحتاج تدخل', s.needs_human + s.change_requested], ['ما جاوبش', s.no_answer], ['نسبة التأكيد', rate],
+  ].map(([l, v]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('');
+
+  const orders = await api('/api/orders');
+  document.getElementById('orders').innerHTML = orders.map((o) => `
+    <tr class="o" data-id="${o.id}">
+      <td>${esc(o.name)}</td><td dir="ltr">${esc(o.rawPhone)}</td><td>${esc(o.product)}${o.qty > 1 ? ' ×' + o.qty : ''}</td>
+      <td>${Number(o.total).toLocaleString('fr')} دج</td><td>${esc(o.wilaya)}</td>
+      <td><span class="badge s-${o.status}">${STATUSES[o.status] || o.status}</span></td><td>${o.attempts}</td>
+      <td><select data-id="${o.id}" class="setStatus" onclick="event.stopPropagation()"><option value="">بدّل…</option>
+        ${Object.entries(STATUSES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></td>
+    </tr>
+    ${open === o.id ? `<tr><td colspan="8" class="log">${o.log.map((l) => `<div class="msg ${l.who}">${esc(l.text)}</div>`).join('') || 'ما كاين حتى رسالة'}
+      ${o.note ? `<p><b>ملاحظة الزبون:</b> ${esc(o.note)}</p>` : ''}
+      <button class="ghost" onclick="resend('${o.id}')">عاود ابعث التأكيد</button></td></tr>` : ''}
+  `).join('');
+}
+
+document.getElementById('orders').addEventListener('click', (e) => {
+  const tr = e.target.closest('tr.o'); if (!tr) return;
+  open = open === tr.dataset.id ? null : tr.dataset.id; refresh();
+});
+document.getElementById('orders').addEventListener('change', async (e) => {
+  if (!e.target.classList.contains('setStatus') || !e.target.value) return;
+  await post(`/api/orders/${e.target.dataset.id}/status`, { status: e.target.value }); refresh();
+});
+window.resend = async (id) => { await post(`/api/orders/${id}/send`, {}); refresh(); };
+document.getElementById('add').addEventListener('submit', async (e) => {
+  e.preventDefault(); await post('/api/orders', Object.fromEntries(new FormData(e.target))); e.target.reset(); refresh();
+});
+document.getElementById('csvBtn').addEventListener('click', async () => {
+  const r = await post('/api/orders/csv', document.getElementById('csv').value, 'text/plain');
+  alert(`تزادو ${r.added} طلبية`); document.getElementById('csv').value = ''; refresh();
+});
+document.getElementById('mock').addEventListener('submit', async (e) => {
+  e.preventDefault(); await post('/api/mock/incoming', Object.fromEntries(new FormData(e.target))); e.target.text.value = ''; refresh();
+});
+refresh(); setInterval(refresh, 5000);
+</script>
+</body>
+</html>
