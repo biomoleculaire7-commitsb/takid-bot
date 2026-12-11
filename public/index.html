@@ -29,7 +29,7 @@
   .badge { padding:2px 8px; border-radius:99px; font-size:12px; white-space:nowrap; }
   .s-confirmed{background:#dcfce7;color:#166534} .s-cancelled{background:#fee2e2;color:#991b1b}
   .s-awaiting{background:#fef9c3;color:#854d0e} .s-needs_human,.s-change_requested{background:#ffedd5;color:#9a3412}
-  .s-no_answer,.s-invalid_phone{background:#e5e7eb;color:#374151} .s-new{background:#e0f2fe;color:#075985}
+  .s-send_failed{background:#fecaca;color:#7f1d1d} .s-no_answer,.s-invalid_phone{background:#e5e7eb;color:#374151} .s-new{background:#e0f2fe;color:#075985}
   .log { background:#f9fafb; font-size:13px; white-space:pre-wrap; }
   .msg { margin:4px 0; padding:6px 10px; border-radius:8px; max-width:80%; }
   .msg.bot{background:#dcf8c6; margin-left:auto} .msg.customer{background:#fff;border:1px solid var(--line)} .msg.seller{background:#e0e7ff}
@@ -142,7 +142,15 @@ async function refresh() {
       <td><select data-id="${o.id}" class="setStatus" onclick="event.stopPropagation()"><option value="">بدّل…</option>
         ${Object.entries(STATUSES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></td>
     </tr>
-    ${open === o.id ? `<tr><td colspan="8" class="log">${o.log.map((l) => `<div class="msg ${l.who}">${esc(l.text)}</div>`).join('') || 'ما كاين حتى رسالة'}
+    ${open === o.id ? `<tr><td colspan="8" class="log">
+      <div class="card" style="margin-bottom:10px;white-space:normal">
+        <b>📋 معلومات المشتري</b><br>
+        👤 ${esc(o.name)} &nbsp; 📞 <span dir="ltr">${esc(o.rawPhone)}</span><br>
+        🛍️ ${esc(o.product)} × ${o.qty} &nbsp; 💰 ${Number(o.total).toLocaleString('fr')} دج<br>
+        📍 ${[o.wilaya, o.commune, o.address].filter(Boolean).map(esc).join(' - ')}
+        ${o.delivery ? ` &nbsp; ${o.delivery === 'desk' ? '🏢 للمكتب' : '🏠 للدار'}` : ''}<br>
+        <span class="mute">🕒 ${new Date(o.createdAt).toLocaleString('fr-DZ')} · ${o.source === 'page' ? 'من صفحة الطلب' : o.source === 'csv' ? 'من CSV' : 'يدوي'}</span>
+      </div>${o.log.map((l) => `<div class="msg ${l.who}">${esc(l.text)}</div>`).join('') || 'ما كاين حتى رسالة'}
       ${o.note ? `<p><b>ملاحظة الزبون:</b> ${esc(o.note)}</p>` : ''}
       <button class="ghost" onclick="resend('${o.id}')">عاود ابعث التأكيد</button></td></tr>` : ''}
   `).join('');
