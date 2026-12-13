@@ -8,7 +8,8 @@ import { WhatsAppTransport, MockTransport } from './whatsapp.js';
 import { ProductStore, priceOrder } from './products.js';
 import { orderPage, notFoundPage } from './orderPage.js';
 import { normalizePhone } from './phone.js';
-import { FileKV, MongoKV } from './kv.js';
+import { FileKV, MongoKV, Persister } from './kv.js';
+import { joinPage } from './joinPage.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -18,6 +19,10 @@ console.log(kv.kind === 'mongo' ? '🗄️ البيانات في MongoDB Atlas' 
 
 const store = await new Store(kv).load();
 const products = await new ProductStore(kv).load();
+
+// طلبات التجربة من البائعين (صفحة /join)
+const leads = { items: JSON.parse((await kv.get('leads')) || '[]') };
+leads.persister = new Persister(kv, 'leads', () => leads.items);
 const transport = config.waMode === 'mock' ? new MockTransport() : new WhatsAppTransport(config, kv);
 const engine = new Engine({ store, transport, config });
 transport.onMessage = (phone, text) => engine.onIncoming(phone, text);
@@ -90,6 +95,38 @@ app.post('/api/products/:id', guard, safe(async (req, res) => {
 }));
 app.delete('/api/products/:id', guard, (req, res) => { products.remove(req.params.id); res.json({ ok: true }); });
 
+// ===== صفحة البائعين: /join (هذا الرابط تحطو في الإشهار تاعك) =====
+app.get('/join', (req, res) => res.send(joinPage(config)));
+
+app.post('/api/public/lead', safe(async (req, res) => {
+  const b = req.body || {};
+  if (b.website) return res.json({ ok: true }); // فخ للروبوتات
+  if (rateLimited(req.ip)) return res.status(429).json({ error: 'عاود من بعد شوية' });
+  const phone = normalizePhone(b.phone);
+  if (!phone) return res.status(400).json({ error: 'رقم الهاتف غالط' });
+  if (!b.name) return res.status(400).json({ error: 'اكتب اسمك' });
+  if (!leads.items.some((l) => l.phone === phone)) {
+    leads.items.push({
+      id: Date.now().toString(36), at: new Date().toISOString(), status: 'new',
+      name: String(b.name).slice(0, 80), phone, rawPhone: String(b.phone).slice(0, 30),
+      page: String(b.page || '').slice(0, 200), orders: String(b.orders || '').slice(0, 30),
+      wilaya: String(b.wilaya || '').slice(0, 40),
+    });
+    leads.persister.schedule();
+    console.log('📥 طلب تجربة جديد:', b.name, phone);
+  }
+  res.json({ ok: true });
+}));
+
+app.get('/api/leads', guard, (req, res) => res.json([...leads.items].reverse()));
+app.post('/api/leads/:id', guard, (req, res) => {
+  const l = leads.items.find((x) => x.id === req.params.id);
+  if (!l) return res.status(404).json({ error: 'ما كاينش' });
+  if (['new', 'contacted', 'trial', 'paying', 'lost'].includes(req.body.status)) l.status = req.body.status;
+  leads.persister.schedule();
+  res.json(l);
+});
+
 // ===== صفحة الطلب العمومية =====
 app.get('/p/:slug', (req, res) => {
   const p = products.bySlug(req.params.slug);
@@ -143,7 +180,7 @@ app.listen(config.port, () => console.log(`🚀 لوحة التحكم: http://lo
 // كي Render يحبّس السيرفر: نكملو الحفظ قبل ما نخرجو
 for (const sig of ['SIGTERM', 'SIGINT']) {
   process.on(sig, async () => {
-    await Promise.allSettled([store.flush(), products.flush()]);
+    await Promise.allSettled([store.flush(), products.flush(), leads.persister.flush()]);
     process.exit(0);
   });
 }

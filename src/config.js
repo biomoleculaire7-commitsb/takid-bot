@@ -4,6 +4,9 @@ const num = (v, d) => (v === undefined || v === '' ? d : Number(v));
 export const config = {
   port: num(process.env.PORT, 3000),
   storeName: process.env.STORE_NAME || 'متجرنا',
+  // رقمك انت (صاحب الخدمة) باش البائعين يتصلو بيك من صفحة /join — مثلاً 0661234567
+  contactWhatsapp: process.env.CONTACT_WHATSAPP || '',
+  contactName: process.env.CONTACT_NAME || 'عبد القادر',
   // mock = بلا WhatsApp (للتجربة)، whatsapp = ربط حقيقي
   waMode: process.env.WA_MODE || 'whatsapp',
   // وين نحفظو البيانات: إذا MONGODB_URI معمر ← MongoDB Atlas، وإلا ← ملفات في DATA_DIR
