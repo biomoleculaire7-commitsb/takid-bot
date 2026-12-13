@@ -10,6 +10,7 @@ import { orderPage, notFoundPage } from './orderPage.js';
 import { normalizePhone } from './phone.js';
 import { FileKV, MongoKV, Persister } from './kv.js';
 import { joinPage } from './joinPage.js';
+import { Visits } from './visits.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -21,6 +22,7 @@ const store = await new Store(kv).load();
 const products = await new ProductStore(kv).load();
 
 // طلبات التجربة من البائعين (صفحة /join)
+const visits = await new Visits(kv).load();
 const leads = { items: JSON.parse((await kv.get('leads')) || '[]') };
 leads.persister = new Persister(kv, 'leads', () => leads.items);
 const transport = config.waMode === 'mock' ? new MockTransport() : new WhatsAppTransport(config, kv);
@@ -96,7 +98,8 @@ app.post('/api/products/:id', guard, safe(async (req, res) => {
 app.delete('/api/products/:id', guard, (req, res) => { products.remove(req.params.id); res.json({ ok: true }); });
 
 // ===== صفحة البائعين: /join (هذا الرابط تحطو في الإشهار تاعك) =====
-app.get('/join', (req, res) => res.send(joinPage(config)));
+app.get('/join', (req, res) => { visits.track(req, '/join'); res.send(joinPage(config)); });
+app.get('/api/visits', guard, (req, res) => res.json(visits.summary(14)));
 
 app.post('/api/public/lead', safe(async (req, res) => {
   const b = req.body || {};
@@ -131,6 +134,7 @@ app.post('/api/leads/:id', guard, (req, res) => {
 app.get('/p/:slug', (req, res) => {
   const p = products.bySlug(req.params.slug);
   if (!p || !p.active) return res.status(404).send(notFoundPage());
+  visits.track(req, '/p/' + p.slug);
   res.send(orderPage(p, config.storeName));
 });
 
@@ -180,7 +184,7 @@ app.listen(config.port, () => console.log(`🚀 لوحة التحكم: http://lo
 // كي Render يحبّس السيرفر: نكملو الحفظ قبل ما نخرجو
 for (const sig of ['SIGTERM', 'SIGINT']) {
   process.on(sig, async () => {
-    await Promise.allSettled([store.flush(), products.flush(), leads.persister.flush()]);
+    await Promise.allSettled([store.flush(), products.flush(), leads.persister.flush(), visits.persister.flush()]);
     process.exit(0);
   });
 }
