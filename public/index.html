@@ -100,6 +100,12 @@
     </div>
   </div>
 
+  <div class="card" id="leadsCard">
+    <h2>📥 طلبات التجربة من البائعين <span class="mute" id="leadsCount"></span></h2>
+    <p class="mute">البائعين اللي عمّرو الفورم في صفحة <a id="joinLink" href="/join" target="_blank" dir="ltr">/join</a>. هذا الرابط هو اللي تحطو في الإشهار تاعك.</p>
+    <div class="tbl"><table><tbody id="leads"></tbody></table></div>
+  </div>
+
   <div class="card" id="productsCard">
     <h2>🛍️ المنتجات وصفحات الطلب</h2>
     <p class="mute">كل منتج تزيدو يولّيلو رابط. حطو في الإشهار تاعك (فيسبوك، إنستغرام، تيك توك)، والطلبيات تدخل والتأكيد يتبعث وحدو.</p>
@@ -190,6 +196,23 @@ async function refreshProducts() {
         <button class="ghost" onclick="delP('${p.id}')">🗑️</button></td></tr>`;
   }).join('') || '<tr><td class="mute">ما زال ما زدت حتى منتج</td></tr>';
 }
+const LEAD_ST = { new: '🆕 جديد', contacted: '📞 تواصلت معاه', trial: '🧪 في التجربة', paying: '💰 يخلص', lost: '❌ ما حبش' };
+async function refreshLeads() {
+  document.getElementById('joinLink').textContent = location.origin + '/join';
+  const list = await api('/api/leads');
+  if (!Array.isArray(list)) return;
+  const fresh = list.filter((l) => l.status === 'new').length;
+  document.getElementById('leadsCount').textContent = fresh ? `(${fresh} جديد)` : '';
+  document.getElementById('leads').innerHTML = list.map((l) => `<tr>
+    <td><b>${esc(l.name)}</b><br><span class="mute">${new Date(l.at).toLocaleString('fr-DZ')}</span></td>
+    <td dir="ltr"><a href="https://wa.me/${l.phone}" target="_blank">💬 ${esc(l.rawPhone)}</a></td>
+    <td>${l.page ? `<a href="${/^https?:/.test(l.page) ? esc(l.page) : 'https://' + esc(l.page)}" target="_blank" rel="noopener">الصفحة</a>` : ''}<br><span class="mute">${esc(l.orders)}</span></td>
+    <td><select onchange="setLead('${l.id}', this.value)">${Object.entries(LEAD_ST).map(([k, v]) => `<option value="${k}" ${k === l.status ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
+  </tr>`).join('') || '<tr><td class="mute">ما زال حتى طلب. حط رابط /join في الإشهار.</td></tr>';
+}
+window.setLead = async (id, status) => { await post('/api/leads/' + id, { status }); refreshLeads(); };
+refreshLeads(); setInterval(refreshLeads, 15000);
+
 window.copyLink = async (u) => { try { await navigator.clipboard.writeText(u); alert('تنسخ الرابط ✅'); } catch (e) { prompt('انسخ الرابط:', u); } };
 window.toggleP = async (id, active) => { await post('/api/products/' + id, { active }); refreshProducts(); };
 window.delP = async (id) => { if (!confirm('تحذف المنتج؟')) return; await api('/api/products/' + id, { method: 'DELETE' }); refreshProducts(); };
