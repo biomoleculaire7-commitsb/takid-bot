@@ -137,15 +137,26 @@
 </main>
 <script>
 let KEY = ''; try { KEY = localStorage.getItem('takid_key') || ''; } catch (e) {}
+// مفتاح من الرابط: /?key=XXXX (مفيد في التيليفون)
+const urlKey = new URLSearchParams(location.search).get('key');
+if (urlKey) { KEY = urlKey.trim(); try { localStorage.setItem('takid_key', KEY); } catch (e) {} history.replaceState(null, '', location.pathname); }
 let STATUSES = {}, open = null;
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-async function api(url, opts = {}) {
-  opts.headers = { ...(opts.headers || {}), 'x-api-key': KEY };
-  const r = await fetch(url, opts);
+// مربع مفتاح واحد برك، حتى لو بزاف طلبات رفضو في نفس الوقت
+let askingKey = null;
+function askKey() {
+  if (!askingKey) askingKey = new Promise((resolve) => {
+    const k = (prompt(KEY ? 'المفتاح غالط. أدخل مفتاح API مرة أخرى:' : 'أدخل مفتاح API:') || '').trim();
+    if (k) { KEY = k; try { localStorage.setItem('takid_key', KEY); } catch (e) {} }
+    resolve(!!k);
+  }).finally(() => setTimeout(() => { askingKey = null; }, 0));
+  return askingKey;
+}
+async function api(url, opts = {}, tries = 0) {
+  const r = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), 'x-api-key': KEY } });
   if (r.status === 401) {
-    KEY = prompt('أدخل مفتاح API') || '';
-    try { localStorage.setItem('takid_key', KEY); } catch (e) {}
-    return api(url, opts);
+    if (tries >= 3 || !(await askKey())) return { error: 'unauthorized' };
+    return api(url, opts, tries + 1);
   }
   return r.json();
 }
@@ -169,6 +180,7 @@ async function refresh() {
   ].map(([l, v]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('');
 
   const orders = await api('/api/orders');
+  if (!Array.isArray(orders)) return;
   document.getElementById('orders').innerHTML = orders.map((o) => `
     <tr class="o" data-id="${o.id}">
       <td>${o.source === 'page' ? '📄 ' : ''}${esc(o.name)}</td><td dir="ltr">${esc(o.rawPhone)}</td><td>${esc(o.product)}${o.qty > 1 ? ' ×' + o.qty : ''}</td>
@@ -193,6 +205,7 @@ async function refresh() {
 
 async function refreshProducts() {
   const list = await api('/api/products');
+  if (!Array.isArray(list)) return;
   document.getElementById('products').innerHTML = list.map((p) => {
     const url = location.origin + '/p/' + p.slug;
     return `<tr><td style="width:60px">${p.image ? `<img src="${esc(p.image)}" style="width:50px;height:50px;object-fit:cover;border-radius:8px">` : '🛍️'}</td>
