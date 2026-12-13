@@ -146,3 +146,21 @@ test('جلسة WhatsApp تتحفظ وترجع كيما هي', async () => {
   await b.logout();
   assert.equal(kv.m.size, 0);
 });
+
+import { Visits, sourceOf } from '../src/visits.js';
+
+test('عدّاد الزيارات', async () => {
+  const req = (ua, ip, q = {}, ref = '') => ({ ip, query: q, get: (h) => ({ 'user-agent': ua, referer: ref }[h.toLowerCase()]) });
+  const v = new Visits(null);
+  const phone = 'Mozilla/5.0 (Linux; Android 13) Chrome/120 Mobile';
+  v.track(req(phone, '1.1.1.1', { fbclid: 'x' }), '/join');
+  v.track(req(phone, '1.1.1.1', { fbclid: 'x' }), '/join'); // نفس الزائر
+  v.track(req(phone, '2.2.2.2'), '/join');
+  v.track(req('facebookexternalhit/1.1', '3.3.3.3'), '/join'); // معاينة الرابط: ما تتحسبش
+  v.track(req('Mozilla/5.0 (compatible; UptimeRobot/2.0)', '4.4.4.4'), '/join');
+  const [s] = v.summary();
+  assert.equal(s.views, 3);
+  assert.equal(s.visitors, 2);
+  assert.equal(s.src['فيسبوك'], 2);
+  assert.equal(sourceOf(req('x [FBAN/FB4A;FBAV/400]', '5.5.5.5')), 'فيسبوك');
+});
