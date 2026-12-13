@@ -100,6 +100,13 @@
     </div>
   </div>
 
+  <div class="card" id="visitsCard">
+    <h2>👀 الزيارات (آخر 14 يوم)</h2>
+    <p class="mute">شحال من واحد فتح صفحة <span dir="ltr">/join</span> وصفحات المنتجات، ومن وين جاو. الروبوتات و UptimeRobot ما يتحسبوش.</p>
+    <div class="stats" id="visitTotals"></div>
+    <div class="tbl"><table><thead><tr><th>اليوم</th><th>الصفحة</th><th>زوار</th><th>فتحات</th><th>من وين</th></tr></thead><tbody id="visits"></tbody></table></div>
+  </div>
+
   <div class="card" id="leadsCard">
     <h2>📥 طلبات التجربة من البائعين <span class="mute" id="leadsCount"></span></h2>
     <p class="mute">البائعين اللي عمّرو الفورم في صفحة <a id="joinLink" href="/join" target="_blank" dir="ltr">/join</a>. هذا الرابط هو اللي تحطو في الإشهار تاعك.</p>
@@ -212,6 +219,25 @@ async function refreshLeads() {
 }
 window.setLead = async (id, status) => { await post('/api/leads/' + id, { status }); refreshLeads(); };
 refreshLeads(); setInterval(refreshLeads, 15000);
+
+async function refreshVisits() {
+  const v = await api('/api/visits');
+  if (!Array.isArray(v)) return;
+  const today = new Date().toISOString().slice(0, 10);
+  const sum = (f) => v.filter(f).reduce((a, x) => a + x.visitors, 0);
+  const fb = v.reduce((a, x) => a + (x.src['فيسبوك'] || 0), 0);
+  document.getElementById('visitTotals').innerHTML = [
+    ['زوار <bdi dir="ltr">/join</bdi> اليوم', sum((x) => x.day === today && x.page === '/join')],
+    ['زوار <bdi dir="ltr">/join</bdi> (14 يوم)', sum((x) => x.page === '/join')],
+    ['زوار صفحات المنتجات', sum((x) => x.page.startsWith('/p/'))],
+    ['جاو من فيسبوك', fb],
+  ].map(([l, n]) => `<div class="stat"><b>${n}</b><span>${l}</span></div>`).join('');
+  document.getElementById('visits').innerHTML = v.map((x) => `<tr><td>${x.day}</td><td dir="ltr">${esc(x.page)}</td>
+    <td><b>${x.visitors}</b></td><td>${x.views}</td>
+    <td>${Object.entries(x.src).map(([k, n]) => `${esc(k)}: ${n}`).join(' · ')}</td></tr>`).join('')
+    || '<tr><td class="mute">ما زال حتى زيارة.</td></tr>';
+}
+refreshVisits(); setInterval(refreshVisits, 30000);
 
 window.copyLink = async (u) => { try { await navigator.clipboard.writeText(u); alert('تنسخ الرابط ✅'); } catch (e) { prompt('انسخ الرابط:', u); } };
 window.toggleP = async (id, active) => { await post('/api/products/' + id, { active }); refreshProducts(); };
