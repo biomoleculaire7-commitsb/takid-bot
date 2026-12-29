@@ -4,13 +4,15 @@ import { WILAYAS } from './wilayas.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => Number(n).toLocaleString('fr-DZ');
 
-export function orderPage(p, storeName) {
+export function orderPage(p, storeName, baseUrl = '') {
+  // فيسبوك يحتاج رابط كامل للصورة باش يبين المعاينة
+  const absImg = p.image && p.image.startsWith('/') ? baseUrl + p.image : p.image;
   return `<!DOCTYPE html>
 <html lang="ar" dir="rtl"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(p.name)} — ${esc(storeName)}</title>
 <meta property="og:title" content="${esc(p.name)} — ${fmt(p.price)} دج">
-${p.image ? `<meta property="og:image" content="${esc(p.image)}">` : ''}
+${absImg ? `<meta property="og:image" content="${esc(absImg)}">` : ''}
 <style>
   * { box-sizing: border-box; }
   body { margin:0; font-family:"Segoe UI",Tahoma,sans-serif; background:#f4f5f7; color:#1d2230; }

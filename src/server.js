@@ -30,7 +30,7 @@ const engine = new Engine({ store, transport, config });
 transport.onMessage = (phone, text) => engine.onIncoming(phone, text);
 
 const app = express();
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '3mb' })); // الصور المرفوعة تجي base64
 app.use(express.text({ type: 'text/*', limit: '2mb' }));
 app.set('trust proxy', 1); // Render / Railway يمرو عبر proxy
 app.use(express.static(path.join(__dirname, '..', 'public')));
@@ -130,12 +130,40 @@ app.post('/api/leads/:id', guard, (req, res) => {
   res.json(l);
 });
 
+// ===== صور المنتجات: تتحفظ في KV (MongoDB) باش ما تروحش كي يعاود السيرفر يشعل =====
+const imgCache = new Map();
+app.post('/api/upload', guard, safe(async (req, res) => {
+  const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(req.body?.data || ''));
+  if (!m) return res.status(400).json({ error: 'الصورة لازم تكون JPG ولا PNG ولا WEBP' });
+  const bytes = Math.floor(m[2].length * 3 / 4);
+  if (bytes > 1_500_000) return res.status(413).json({ error: 'الصورة كبيرة بزاف' });
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const ext = m[1].split('/')[1].replace('jpeg', 'jpg');
+  await kv.set('img:' + id, JSON.stringify({ type: m[1], b64: m[2] }));
+  res.json({ url: `/img/${id}.${ext}` });
+}));
+
+app.get('/img/:file', safe(async (req, res) => {
+  const id = req.params.file.replace(/\.\w+$/, '');
+  if (!/^[a-z0-9]{6,30}$/.test(id)) return res.status(404).end();
+  let img = imgCache.get(id);
+  if (!img) {
+    const raw = await kv.get('img:' + id);
+    if (!raw) return res.status(404).end();
+    const { type, b64 } = JSON.parse(raw);
+    img = { type, buf: Buffer.from(b64, 'base64') };
+    if (imgCache.size > 200) imgCache.delete(imgCache.keys().next().value);
+    imgCache.set(id, img);
+  }
+  res.set('Content-Type', img.type).set('Cache-Control', 'public, max-age=31536000, immutable').send(img.buf);
+}));
+
 // ===== صفحة الطلب العمومية =====
 app.get('/p/:slug', (req, res) => {
   const p = products.bySlug(req.params.slug);
   if (!p || !p.active) return res.status(404).send(notFoundPage());
   visits.track(req, '/p/' + p.slug);
-  res.send(orderPage(p, config.storeName));
+  res.send(orderPage(p, config.storeName, `${req.protocol}://${req.get('host')}`));
 });
 
 // حماية بسيطة من السبام: 5 طلبيات كل 10 دقائق لكل IP
