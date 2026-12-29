@@ -26,6 +26,9 @@
   .tbl { overflow-x:auto; -webkit-overflow-scrolling:touch; }
   main > *, .row > * { min-width:0; }
   input, textarea, select { max-width:100%; }
+  .fl { display:flex; flex-direction:column; gap:4px; font-size:13px; color:var(--mute); }
+  .upl { display:flex; align-items:center; gap:8px; border:2px dashed var(--line); border-radius:8px; padding:8px 10px; cursor:pointer; color:var(--mute); }
+  .upl img { width:36px; height:36px; object-fit:cover; border-radius:6px; }
   #install { display:none; background:#fff; color:var(--brand); padding:6px 12px; border-radius:99px; font-size:13px; }
   @media (max-width:600px){
     main { padding:10px; gap:10px; }
@@ -120,9 +123,11 @@
       <input name="name" placeholder="اسم المنتج" required style="grid-column:span 2">
       <input name="price" type="number" placeholder="السعر (دج)" required>
       <input name="oldPrice" type="number" placeholder="السعر القديم (اختياري)">
-      <input name="deliveryHome" type="number" placeholder="توصيل للدار" value="600">
-      <input name="deliveryDesk" type="number" placeholder="توصيل للمكتب" value="400">
-      <input name="image" placeholder="رابط الصورة (https://...)" style="grid-column:span 2" dir="ltr">
+      <label class="fl">🏠 توصيل للدار (دج)<input name="deliveryHome" type="number" value="600"></label>
+      <label class="fl">🏢 توصيل للمكتب (دج)<input name="deliveryDesk" type="number" value="400"></label>
+      <label class="upl" style="grid-column:span 2">📷 <span id="imgLabel">اختار صورة المنتج</span>
+        <input type="file" id="imgFile" accept="image/*" hidden></label>
+      <input type="hidden" name="image">
       <input name="description" placeholder="وصف قصير" style="grid-column:span 3">
       <button>زيد المنتج</button>
     </form>
@@ -212,6 +217,7 @@ async function refreshProducts() {
       <td><b>${esc(p.name)}</b><br><span class="mute">${Number(p.price).toLocaleString('fr')} دج</span></td>
       <td dir="ltr" style="font-size:13px"><a href="${url}" target="_blank">${url}</a></td>
       <td style="white-space:nowrap"><button class="ghost" onclick="copyLink('${url}')">📋 انسخ</button>
+        <button class="ghost" onclick="changeImg('${p.id}')">🖼️ الصورة</button>
         <button class="ghost" onclick="toggleP('${p.id}', ${!p.active})">${p.active ? '⏸️ وقّف' : '▶️ شغّل'}</button>
         <button class="ghost" onclick="delP('${p.id}')">🗑️</button></td></tr>`;
   }).join('') || '<tr><td class="mute">ما زال ما زدت حتى منتج</td></tr>';
@@ -255,12 +261,46 @@ refreshVisits(); setInterval(refreshVisits, 30000);
 window.copyLink = async (u) => { try { await navigator.clipboard.writeText(u); alert('تنسخ الرابط ✅'); } catch (e) { prompt('انسخ الرابط:', u); } };
 window.toggleP = async (id, active) => { await post('/api/products/' + id, { active }); refreshProducts(); };
 window.delP = async (id) => { if (!confirm('تحذف المنتج؟')) return; await api('/api/products/' + id, { method: 'DELETE' }); refreshProducts(); };
+// تصغير الصورة في المتصفح (أقصى عرض 1000px، JPEG) ومن بعد رفعها
+async function uploadImage(file) {
+  const bmp = await createImageBitmap(file);
+  const scale = Math.min(1, 1000 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  const r = await post('/api/upload', { data: c.toDataURL('image/jpeg', 0.82) });
+  if (!r.url) throw new Error(r.error || 'ما تبعثتش الصورة');
+  return r.url;
+}
+let pendingImg = null;
+document.getElementById('imgFile').addEventListener('change', (e) => {
+  pendingImg = e.target.files[0] || null;
+  const lb = document.getElementById('imgLabel');
+  if (!pendingImg) { lb.textContent = 'اختار صورة المنتج'; return; }
+  lb.innerHTML = `<img src="${URL.createObjectURL(pendingImg)}"> ${esc(pendingImg.name)}`;
+});
 document.getElementById('addProduct').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const r = await post('/api/products', Object.fromEntries(new FormData(e.target)));
-  if (r.error) return alert(r.error);
-  e.target.reset(); refreshProducts();
+  const btn = e.target.querySelector('button'); btn.disabled = true; btn.textContent = '...';
+  try {
+    if (pendingImg) e.target.image.value = await uploadImage(pendingImg);
+    const r = await post('/api/products', Object.fromEntries(new FormData(e.target)));
+    if (r.error) throw new Error(r.error);
+    e.target.reset(); pendingImg = null; document.getElementById('imgLabel').textContent = 'اختار صورة المنتج';
+    refreshProducts();
+  } catch (x) { alert(x.message); }
+  btn.disabled = false; btn.textContent = 'زيد المنتج';
 });
+// تبديل صورة منتج موجود
+window.changeImg = (id) => {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+  inp.onchange = async () => {
+    if (!inp.files[0]) return;
+    try { await post('/api/products/' + id, { image: await uploadImage(inp.files[0]) }); refreshProducts(); }
+    catch (x) { alert(x.message); }
+  };
+  inp.click();
+};
 refreshProducts();
 
 document.getElementById('orders').addEventListener('click', (e) => {
