@@ -127,6 +127,8 @@
       <input name="oldPrice" type="number" placeholder="السعر القديم (اختياري)">
       <label class="fl">🏠 توصيل للدار (دج)<input name="deliveryHome" type="number" value="600"></label>
       <label class="fl">🏢 توصيل للمكتب (دج)<input name="deliveryDesk" type="number" value="400"></label>
+      <label class="fl" style="grid-column:span 2">📏 المقاسات (اختياري) — افصل بفاصلة<input name="sizes" placeholder="مثلاً: 40, 41, 42, 43  ولا  S, M, L, XL"></label>
+      <label class="fl" style="grid-column:span 2">🎨 الألوان (اختياري) — افصل بفاصلة<input name="colors" placeholder="مثلاً: أسود، أبيض، أزرق"></label>
       <div class="dopts" style="grid-column:1/-1">التوصيل:
         <label><input type="checkbox" id="optHome" checked> 🏠 للدار</label>
         <label><input type="checkbox" id="optDesk" checked> 🏢 للمكتب (Stop desk)</label></div>
@@ -193,7 +195,7 @@ async function refresh() {
   if (!Array.isArray(orders)) return;
   document.getElementById('orders').innerHTML = orders.map((o) => `
     <tr class="o" data-id="${o.id}">
-      <td>${o.source === 'page' ? '📄 ' : ''}${esc(o.name)}</td><td dir="ltr">${esc(o.rawPhone)}</td><td>${esc(o.product)}${o.qty > 1 ? ' ×' + o.qty : ''}</td>
+      <td>${o.source === 'page' ? '📄 ' : ''}${esc(o.name)}</td><td dir="ltr">${esc(o.rawPhone)}</td><td>${esc(o.product)}${o.qty > 1 ? ' ×' + o.qty : ''}${o.size ? ` <span class="badge s-new">${esc(o.size)}</span>` : ''}${o.color ? ` <span class="badge s-no_answer">${esc(o.color)}</span>` : ''}</td>
       <td>${Number(o.total).toLocaleString('fr')} دج</td><td>${esc(o.wilaya)}</td>
       <td><span class="badge s-${o.status}">${STATUSES[o.status] || o.status}</span></td><td>${o.attempts}</td>
       <td><select data-id="${o.id}" class="setStatus" onclick="event.stopPropagation()"><option value="">بدّل…</option>
@@ -203,7 +205,7 @@ async function refresh() {
       <div class="card" style="margin-bottom:10px;white-space:normal">
         <b>📋 معلومات المشتري</b><br>
         👤 ${esc(o.name)} &nbsp; 📞 <span dir="ltr">${esc(o.rawPhone)}</span><br>
-        🛍️ ${esc(o.product)} × ${o.qty} &nbsp; 💰 ${Number(o.total).toLocaleString('fr')} دج<br>
+        🛍️ ${esc(o.product)} × ${o.qty}${o.size ? ` &nbsp; 📏 ${esc(o.size)}` : ''}${o.color ? ` &nbsp; 🎨 ${esc(o.color)}` : ''} &nbsp; 💰 ${Number(o.total).toLocaleString('fr')} دج<br>
         📍 ${[o.wilaya, o.commune, o.address].filter(Boolean).map(esc).join(' - ')}
         ${o.delivery ? ` &nbsp; ${o.delivery === 'desk' ? '🏢 للمكتب' : '🏠 للدار'}` : ''}<br>
         <span class="mute">🕒 ${new Date(o.createdAt).toLocaleString('fr-DZ')} · ${o.source === 'page' ? 'من صفحة الطلب' : o.source === 'csv' ? 'من CSV' : 'يدوي'}</span>
@@ -216,15 +218,19 @@ async function refresh() {
 async function refreshProducts() {
   const list = await api('/api/products');
   if (!Array.isArray(list)) return;
+  PRODUCTS = list;
   document.getElementById('products').innerHTML = list.map((p) => {
     const url = location.origin + '/p/' + p.slug;
     return `<tr><td style="width:60px">${p.image ? `<img src="${esc(p.image)}" style="width:50px;height:50px;object-fit:cover;border-radius:8px">` : '🛍️'}</td>
       <td><b>${esc(p.name)}</b><br><span class="mute">${Number(p.price).toLocaleString('fr')} دج</span><br>
         <label class="mute"><input type="checkbox" ${p.homeEnabled !== false ? 'checked' : ''} onchange="setDel('${p.id}','homeEnabled',this)"> 🏠 للدار</label>
-        <label class="mute"><input type="checkbox" ${p.deskEnabled !== false ? 'checked' : ''} onchange="setDel('${p.id}','deskEnabled',this)"> 🏢 للمكتب</label></td>
+        <label class="mute"><input type="checkbox" ${p.deskEnabled !== false ? 'checked' : ''} onchange="setDel('${p.id}','deskEnabled',this)"> 🏢 للمكتب</label>
+        ${(p.sizes || []).length ? `<br><span class="mute">📏 ${p.sizes.map(esc).join(' · ')}</span>` : ''}
+        ${(p.colors || []).length ? `<br><span class="mute">🎨 ${p.colors.map(esc).join(' · ')}</span>` : ''}</td>
       <td dir="ltr" style="font-size:13px"><a href="${url}" target="_blank">${url}</a></td>
       <td style="white-space:nowrap"><button class="ghost" onclick="copyLink('${url}')">📋 انسخ</button>
         <button class="ghost" onclick="changeImg('${p.id}')">🖼️ الصورة</button>
+        <button class="ghost" onclick="editVariants('${p.id}')">📏 المقاسات</button>
         <button class="ghost" onclick="toggleP('${p.id}', ${!p.active})">${p.active ? '⏸️ وقّف' : '▶️ شغّل'}</button>
         <button class="ghost" onclick="delP('${p.id}')">🗑️</button></td></tr>`;
   }).join('') || '<tr><td class="mute">ما زال ما زدت حتى منتج</td></tr>';
@@ -266,6 +272,17 @@ async function refreshVisits() {
 refreshVisits(); setInterval(refreshVisits, 30000);
 
 window.copyLink = async (u) => { try { await navigator.clipboard.writeText(u); alert('تنسخ الرابط ✅'); } catch (e) { prompt('انسخ الرابط:', u); } };
+let PRODUCTS = [];
+window.editVariants = async (id) => {
+  const p = PRODUCTS.find((x) => x.id === id) || {};
+  const sizes = prompt('المقاسات (افصل بفاصلة، وخليها فارغة إذا ما كاينش):', (p.sizes || []).join(', '));
+  if (sizes === null) return;
+  const colors = prompt('الألوان (افصل بفاصلة، وخليها فارغة إذا ما كاينش):', (p.colors || []).join('، '));
+  if (colors === null) return;
+  const r = await post('/api/products/' + id, { sizes, colors });
+  if (r.error) alert(r.error);
+  refreshProducts();
+};
 window.setDel = async (id, key, el) => {
   const r = await post('/api/products/' + id, { [key]: el.checked });
   if (r.error) { alert(r.error); el.checked = !el.checked; }
