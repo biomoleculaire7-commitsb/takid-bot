@@ -26,6 +26,8 @@
   .tbl { overflow-x:auto; -webkit-overflow-scrolling:touch; }
   main > *, .row > * { min-width:0; }
   input, textarea, select { max-width:100%; }
+  .dopts { display:flex; gap:14px; align-items:center; flex-wrap:wrap; font-size:14px; color:var(--mute); }
+  .dopts label { display:flex; gap:4px; align-items:center; color:var(--ink); }
   .fl { display:flex; flex-direction:column; gap:4px; font-size:13px; color:var(--mute); }
   .upl { display:flex; align-items:center; gap:8px; border:2px dashed var(--line); border-radius:8px; padding:8px 10px; cursor:pointer; color:var(--mute); }
   .upl img { width:36px; height:36px; object-fit:cover; border-radius:6px; }
@@ -125,6 +127,9 @@
       <input name="oldPrice" type="number" placeholder="السعر القديم (اختياري)">
       <label class="fl">🏠 توصيل للدار (دج)<input name="deliveryHome" type="number" value="600"></label>
       <label class="fl">🏢 توصيل للمكتب (دج)<input name="deliveryDesk" type="number" value="400"></label>
+      <div class="dopts" style="grid-column:1/-1">التوصيل:
+        <label><input type="checkbox" id="optHome" checked> 🏠 للدار</label>
+        <label><input type="checkbox" id="optDesk" checked> 🏢 للمكتب (Stop desk)</label></div>
       <label class="upl" style="grid-column:span 2">📷 <span id="imgLabel">اختار صورة المنتج</span>
         <input type="file" id="imgFile" accept="image/*" hidden></label>
       <input type="hidden" name="image">
@@ -214,7 +219,9 @@ async function refreshProducts() {
   document.getElementById('products').innerHTML = list.map((p) => {
     const url = location.origin + '/p/' + p.slug;
     return `<tr><td style="width:60px">${p.image ? `<img src="${esc(p.image)}" style="width:50px;height:50px;object-fit:cover;border-radius:8px">` : '🛍️'}</td>
-      <td><b>${esc(p.name)}</b><br><span class="mute">${Number(p.price).toLocaleString('fr')} دج</span></td>
+      <td><b>${esc(p.name)}</b><br><span class="mute">${Number(p.price).toLocaleString('fr')} دج</span><br>
+        <label class="mute"><input type="checkbox" ${p.homeEnabled !== false ? 'checked' : ''} onchange="setDel('${p.id}','homeEnabled',this)"> 🏠 للدار</label>
+        <label class="mute"><input type="checkbox" ${p.deskEnabled !== false ? 'checked' : ''} onchange="setDel('${p.id}','deskEnabled',this)"> 🏢 للمكتب</label></td>
       <td dir="ltr" style="font-size:13px"><a href="${url}" target="_blank">${url}</a></td>
       <td style="white-space:nowrap"><button class="ghost" onclick="copyLink('${url}')">📋 انسخ</button>
         <button class="ghost" onclick="changeImg('${p.id}')">🖼️ الصورة</button>
@@ -259,6 +266,10 @@ async function refreshVisits() {
 refreshVisits(); setInterval(refreshVisits, 30000);
 
 window.copyLink = async (u) => { try { await navigator.clipboard.writeText(u); alert('تنسخ الرابط ✅'); } catch (e) { prompt('انسخ الرابط:', u); } };
+window.setDel = async (id, key, el) => {
+  const r = await post('/api/products/' + id, { [key]: el.checked });
+  if (r.error) { alert(r.error); el.checked = !el.checked; }
+};
 window.toggleP = async (id, active) => { await post('/api/products/' + id, { active }); refreshProducts(); };
 window.delP = async (id) => { if (!confirm('تحذف المنتج؟')) return; await api('/api/products/' + id, { method: 'DELETE' }); refreshProducts(); };
 // تصغير الصورة في المتصفح (أقصى عرض 1000px، JPEG) ومن بعد رفعها
@@ -283,8 +294,10 @@ document.getElementById('addProduct').addEventListener('submit', async (e) => {
   e.preventDefault();
   const btn = e.target.querySelector('button'); btn.disabled = true; btn.textContent = '...';
   try {
+    const homeOn = document.getElementById('optHome').checked, deskOn = document.getElementById('optDesk').checked;
+    if (!homeOn && !deskOn) throw new Error('اختار نوع توصيل واحد على الأقل');
     if (pendingImg) e.target.image.value = await uploadImage(pendingImg);
-    const r = await post('/api/products', Object.fromEntries(new FormData(e.target)));
+    const r = await post('/api/products', { ...Object.fromEntries(new FormData(e.target)), homeEnabled: homeOn, deskEnabled: deskOn });
     if (r.error) throw new Error(r.error);
     e.target.reset(); pendingImg = null; document.getElementById('imgLabel').textContent = 'اختار صورة المنتج';
     refreshProducts();
