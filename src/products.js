@@ -34,10 +34,14 @@ export class ProductStore {
       image: String(d.image || '').trim(),
       deliveryHome: Number(d.deliveryHome ?? 600),
       deliveryDesk: Number(d.deliveryDesk ?? 400),
+      // وين يتوصّل: للدار و/ولا للمكتب (Stop desk). لازم واحد على الأقل
+      homeEnabled: d.homeEnabled === undefined ? true : toBool(d.homeEnabled),
+      deskEnabled: d.deskEnabled === undefined ? true : toBool(d.deskEnabled),
       active: true,
       createdAt: new Date().toISOString(),
     };
     if (!p.name || !p.price) throw new Error('الاسم والسعر لازمين');
+    if (!p.homeEnabled && !p.deskEnabled) throw new Error('اختار نوع توصيل واحد على الأقل');
     if (this.bySlug(p.slug)) throw new Error('الرابط مستعمل');
     this.items.push(p);
     this.save();
@@ -50,9 +54,20 @@ export class ProductStore {
   list() { return [...this.items].reverse(); }
 }
 
+export const toBool = (v) => v === true || v === 'true' || v === 'on' || v === '1' || v === 1;
+
+// أنواع التوصيل المتاحة للمنتج (المنتجات القديمة: الجوج)
+export function deliveryOptions(p) {
+  const home = p.homeEnabled !== false, desk = p.deskEnabled !== false;
+  return home || desk ? { home, desk } : { home: true, desk: true };
+}
+
 // حساب الثمن من السيرفر (ما نثقوش في الثمن اللي يجي من المتصفح)
 export function priceOrder(p, { qty, delivery }) {
   const q = Math.min(Math.max(parseInt(qty, 10) || 1, 1), 10);
-  const fee = delivery === 'desk' ? p.deliveryDesk : p.deliveryHome;
-  return { qty: q, fee, total: p.price * q + fee };
+  const opt = deliveryOptions(p);
+  let d = delivery === 'desk' ? 'desk' : 'home';
+  if (!opt[d]) d = d === 'desk' ? 'home' : 'desk'; // نوع ماشي متاح → المتاح
+  const fee = d === 'desk' ? p.deliveryDesk : p.deliveryHome;
+  return { qty: q, fee, total: p.price * q + fee, delivery: d };
 }

@@ -5,7 +5,7 @@ import { config } from './config.js';
 import { Store } from './store.js';
 import { Engine, STATUSES } from './engine.js';
 import { WhatsAppTransport, MockTransport } from './whatsapp.js';
-import { ProductStore, priceOrder } from './products.js';
+import { ProductStore, priceOrder, toBool } from './products.js';
 import { orderPage, notFoundPage } from './orderPage.js';
 import { normalizePhone } from './phone.js';
 import { FileKV, MongoKV, Persister } from './kv.js';
@@ -90,9 +90,13 @@ app.post('/api/products', guard, safe(async (req, res) => res.json(products.add(
 app.post('/api/products/:id', guard, safe(async (req, res) => {
   const p = products.get(req.params.id);
   if (!p) return res.status(404).json({ error: 'ما كاينش' });
-  const allowed = ['name', 'price', 'oldPrice', 'description', 'image', 'deliveryHome', 'deliveryDesk', 'active'];
+  const allowed = ['name', 'price', 'oldPrice', 'description', 'image', 'deliveryHome', 'deliveryDesk', 'active', 'homeEnabled', 'deskEnabled'];
   const patch = Object.fromEntries(Object.entries(req.body).filter(([k]) => allowed.includes(k)));
   for (const k of ['price', 'oldPrice', 'deliveryHome', 'deliveryDesk']) if (k in patch) patch[k] = Number(patch[k]) || 0;
+  for (const k of ['homeEnabled', 'deskEnabled', 'active']) if (k in patch) patch[k] = toBool(patch[k]);
+  const home = 'homeEnabled' in patch ? patch.homeEnabled : p.homeEnabled !== false;
+  const desk = 'deskEnabled' in patch ? patch.deskEnabled : p.deskEnabled !== false;
+  if (!home && !desk) return res.status(400).json({ error: 'لازم نوع توصيل واحد على الأقل' });
   res.json(products.update(p, patch));
 }));
 app.delete('/api/products/:id', guard, (req, res) => { products.remove(req.params.id); res.json({ ok: true }); });
@@ -187,8 +191,7 @@ app.post('/api/public/order/:slug', safe(async (req, res) => {
   // نفس الزبون ونفس المنتج في آخر 10 دقائق = نفس الطلبية (ضغط مرتين)
   const dup = store.orders.find((o) => o.phone === phone && o.productId === p.id && Date.now() - Date.parse(o.createdAt) < 600_000);
   if (dup) return res.json({ ok: true });
-  const delivery = b.delivery === 'desk' ? 'desk' : 'home';
-  const { qty, total } = priceOrder(p, { qty: b.qty, delivery });
+  const { qty, total, delivery } = priceOrder(p, { qty: b.qty, delivery: b.delivery });
   // ما نستناوش الإرسال (الطابور فيه تأخير) باش الزبون يشوف "شكراً" فوراً
   engine.addOrder({
     name: String(b.name).slice(0, 80), phone: b.phone, product: p.name, productId: p.id, qty, total,

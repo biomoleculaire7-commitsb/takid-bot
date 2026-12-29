@@ -1,11 +1,14 @@
 // صفحة الطلب العمومية اللي يحطها البائع في الإشهار
 import { WILAYAS } from './wilayas.js';
+import { deliveryOptions } from './products.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => Number(n).toLocaleString('fr-DZ');
 
 export function orderPage(p, storeName, baseUrl = '') {
   // فيسبوك يحتاج رابط كامل للصورة باش يبين المعاينة
+  const opt = deliveryOptions(p);
+  const first = opt.home ? 'home' : 'desk';
   const absImg = p.image && p.image.startsWith('/') ? baseUrl + p.image : p.image;
   return `<!DOCTYPE html>
 <html lang="ar" dir="rtl"><head>
@@ -58,9 +61,10 @@ ${absImg ? `<meta property="og:image" content="${esc(absImg)}">` : ''}
       <div><label>الولاية</label><select name="wilaya" required><option value="">اختار الولاية</option>
         ${WILAYAS.map((w) => `<option>${w}</option>`).join('')}</select></div>
       <div><label>البلدية</label><input name="commune" required></div>
-      <div class="opts">
-        <label class="opt"><input type="radio" name="delivery" value="home" checked>🏠 للدار<br><small>${fmt(p.deliveryHome)} دج</small></label>
-        <label class="opt"><input type="radio" name="delivery" value="desk">🏢 للمكتب<br><small>${fmt(p.deliveryDesk)} دج</small></label>
+      ${opt.home && opt.desk ? '' : `<div class="cod" style="background:#fff7ed;color:#9a3412">${opt.desk ? '🏢 التوصيل للمكتب (Stop desk) برك — تستلم الطرد من مكتب شركة التوصيل في ولايتك' : '🏠 التوصيل للدار برك'}</div>`}
+      <div class="opts" ${opt.home && opt.desk ? '' : 'style="grid-template-columns:1fr"'}>
+        ${opt.home ? `<label class="opt"><input type="radio" name="delivery" value="home" ${first === 'home' ? 'checked' : ''}>🏠 للدار<br><small>${fmt(p.deliveryHome)} دج</small></label>` : ''}
+        ${opt.desk ? `<label class="opt"><input type="radio" name="delivery" value="desk" ${first === 'desk' ? 'checked' : ''}>🏢 للمكتب (Stop desk)<br><small>${fmt(p.deliveryDesk)} دج</small></label>` : ''}
       </div>
       <div id="addrBox"><label>العنوان</label><input name="address"></div>
       <div class="qty"><label>الكمية</label><button type="button" id="minus">−</button><span id="q">1</span><button type="button" id="plus">+</button></div>
